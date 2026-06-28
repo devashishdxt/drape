@@ -1,9 +1,7 @@
 /// Configuration for [`wrap`](crate::wrap) and [`fill`](crate::fill).
 ///
-/// `WrapOptions` intentionally mirrors the small, commonly used subset of
-/// `textwrap::Options` without exposing `textwrap` as part of this crate's
-/// public API. Use [`WrapOptions::new`] for defaults that are close to
-/// `textwrap`'s practical defaults, with tabs expanded at width 4.
+/// `WrapOptions` mirrors the small, commonly used subset of [`textwrap::Options`]. Use [`WrapOptions::new`] for
+/// defaults that are close to `textwrap`'s practical defaults, with tabs expanded at width 4.
 #[derive(Clone, Debug)]
 pub struct WrapOptions<'a> {
     /// Target line width in terminal display columns.
@@ -113,8 +111,8 @@ pub enum TabPolicy {
 
 /// Convert a value into [`WrapOptions`].
 ///
-/// This crate owns the trait so callers can pass either a plain `usize` width
-/// or a fully configured [`WrapOptions`] to [`crate::wrap`] and [`crate::fill`].
+/// Callers can pass either a plain `usize` width or a fully configured [`WrapOptions`] to [`crate::wrap`] and
+/// [`crate::fill`].
 pub trait IntoWrapOptions<'a> {
     /// Convert `self` into wrapping options.
     fn into_wrap_options(self) -> WrapOptions<'a>;

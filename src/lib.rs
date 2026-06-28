@@ -2,10 +2,9 @@
 
 //! ANSI-aware text wrapping built on top of [`textwrap`].
 //!
-//! `drape` lets `textwrap` make the wrapping decisions, then adds the
-//! minimum extra output needed to keep ANSI SGR styles balanced across the
-//! produced lines. Plain text without tab expansion stays on a fast path that
-//! returns the same borrowed lines as `textwrap` where possible.
+//! `drape` lets `textwrap` make the wrapping decisions, then adds the minimum extra output needed to keep ANSI SGR
+//! styles balanced across the produced lines. Plain text without tab expansion stays on a fast path that returns the
+//! same borrowed lines as `textwrap` where possible.
 //!
 //! # Examples
 //!
@@ -34,12 +33,10 @@ pub use options::{
 
 /// Wrap text while preserving active ANSI SGR styles across produced lines.
 ///
-/// Wrapping decisions are delegated to `textwrap`; `drape` only normalizes tabs
-/// according to [`WrapOptions::tabs`] and balances active ANSI SGR styles at
-/// line boundaries.
+/// Wrapping decisions are delegated to [`textwrap`]; `drape` only normalizes tabs according to [`WrapOptions::tabs`]
+/// and balances active ANSI SGR styles at line boundaries.
 ///
-/// The `options` argument accepts either a [`WrapOptions`] value or a plain
-/// `usize` width.
+/// The `options` argument accepts either a [`WrapOptions`] value or a plain `usize` width.
 pub fn wrap<'a, Opt>(text: &'a str, options: Opt) -> Vec<Cow<'a, str>>
 where
     Opt: IntoWrapOptions<'a>,
@@ -51,9 +48,8 @@ where
 
 /// Fill text by wrapping it and joining lines with the configured line ending.
 ///
-/// This is equivalent to calling [`wrap`] and joining the returned lines with
-/// [`WrapOptions::line_ending`]. Plain text without ANSI and without tab
-/// expansion uses `textwrap::fill` directly.
+/// This is equivalent to calling [`wrap`] and joining the returned lines with [`WrapOptions::line_ending`]. Plain text
+/// without ANSI and without tab expansion uses [`textwrap::fill`] directly.
 pub fn fill<'a, Opt>(text: &str, options: Opt) -> String
 where
     Opt: IntoWrapOptions<'a>,
