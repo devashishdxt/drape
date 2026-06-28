@@ -2,6 +2,14 @@ use std::borrow::Cow;
 
 use crate::TabPolicy;
 
+const ESC: char = '\x1b';
+const BEL: char = '\u{7}';
+const CSI_INTRODUCER: char = '[';
+const OSC_INTRODUCER: char = ']';
+const ST_TERMINATOR: char = '\\';
+
+type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
 pub(crate) fn normalize_tabs_if_needed(input: &str, policy: TabPolicy) -> Cow<'_, str> {
     match policy {
         TabPolicy::Preserve => Cow::Borrowed(input),
@@ -14,84 +22,113 @@ fn normalize_tabs(input: &str, width: usize) -> Cow<'_, str> {
         return Cow::Borrowed(input);
     }
 
-    let mut out = String::with_capacity(input.len());
-    let mut col = 0usize;
+    Cow::Owned(TabNormalizer::normalize(input, width))
+}
 
-    let mut chars = input.chars().peekable();
-    while let Some(ch) = chars.next() {
+struct TabNormalizer {
+    output: String,
+    column: usize,
+    tab_width: usize,
+}
+
+impl TabNormalizer {
+    fn normalize(input: &str, tab_width: usize) -> String {
+        let mut normalizer = Self {
+            output: String::with_capacity(input.len()),
+            column: 0,
+            tab_width,
+        };
+        let mut chars = input.chars().peekable();
+
+        while let Some(ch) = chars.next() {
+            normalizer.copy_next(ch, &mut chars);
+        }
+
+        normalizer.output
+    }
+
+    fn copy_next(&mut self, ch: char, chars: &mut Chars<'_>) {
         match ch {
-            '\x1b' => copy_escape_sequence(ch, &mut chars, &mut out),
-            '\t' => {
-                let spaces = width - (col % width);
-                out.extend(std::iter::repeat_n(' ', spaces));
-                col += spaces;
-            }
-            '\n' => {
-                out.push(ch);
-                col = 0;
-            }
-            '\r' => out.push(ch),
-            _ => {
-                out.push(ch);
-                let mut buffer = [0; 4];
-                col += textwrap::core::display_width(ch.encode_utf8(&mut buffer));
+            ESC => self.copy_escape_sequence(chars),
+            '\t' => self.expand_tab(),
+            '\n' => self.copy_newline(),
+            '\r' => self.output.push(ch),
+            _ => self.copy_printable(ch),
+        }
+    }
+
+    fn expand_tab(&mut self) {
+        let spaces = self.tab_width - (self.column % self.tab_width);
+        self.output.extend(std::iter::repeat_n(' ', spaces));
+        self.column += spaces;
+    }
+
+    fn copy_newline(&mut self) {
+        self.output.push('\n');
+        self.column = 0;
+    }
+
+    fn copy_printable(&mut self, ch: char) {
+        self.output.push(ch);
+        self.column += display_width(ch);
+    }
+
+    fn copy_escape_sequence(&mut self, chars: &mut Chars<'_>) {
+        self.output.push(ESC);
+
+        let Some(introducer) = chars.next() else {
+            return;
+        };
+        self.output.push(introducer);
+
+        match introducer {
+            CSI_INTRODUCER => self.copy_until(chars, is_csi_final_byte),
+            OSC_INTRODUCER => self.copy_osc(chars),
+            _ => {}
+        }
+    }
+
+    fn copy_until(&mut self, chars: &mut Chars<'_>, mut is_done: impl FnMut(char) -> bool) {
+        for ch in chars.by_ref() {
+            self.output.push(ch);
+            if is_done(ch) {
+                break;
             }
         }
     }
 
-    Cow::Owned(out)
+    fn copy_osc(&mut self, chars: &mut Chars<'_>) {
+        while let Some(ch) = chars.next() {
+            self.output.push(ch);
+            if ch == BEL {
+                break;
+            }
+            if ch == ESC && chars.peek() == Some(&ST_TERMINATOR) {
+                self.output
+                    .push(chars.next().expect("peeked OSC terminator"));
+                break;
+            }
+        }
+    }
 }
 
-fn copy_escape_sequence(
-    escape: char,
-    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
-    output: &mut String,
-) {
-    output.push(escape);
-
-    let Some(introducer) = chars.next() else {
-        return;
-    };
-    output.push(introducer);
-
-    match introducer {
-        '[' => copy_until(chars, output, |ch| ('\u{40}'..='\u{7e}').contains(&ch)),
-        ']' => copy_osc(chars, output),
-        _ => {}
-    }
+fn display_width(ch: char) -> usize {
+    let mut buffer = [0; 4];
+    textwrap::core::display_width(ch.encode_utf8(&mut buffer))
 }
 
-fn copy_until(
-    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
-    output: &mut String,
-    mut is_done: impl FnMut(char) -> bool,
-) {
-    for ch in chars.by_ref() {
-        output.push(ch);
-        if is_done(ch) {
-            break;
-        }
-    }
-}
-
-fn copy_osc(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, output: &mut String) {
-    while let Some(ch) = chars.next() {
-        output.push(ch);
-        if ch == '\u{7}' {
-            break;
-        }
-        if ch == '\x1b' && chars.peek() == Some(&'\\') {
-            output.push(chars.next().expect("peeked OSC terminator"));
-            break;
-        }
-    }
+fn is_csi_final_byte(ch: char) -> bool {
+    ('\u{40}'..='\u{7e}').contains(&ch)
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use super::*;
     use owo_colors::OwoColorize;
+
+    use crate::test_support::prefix_from;
+
+    use super::*;
 
     #[test]
     fn returns_borrowed_text_without_tabs() {
@@ -163,13 +200,5 @@ mod tests {
         let normalized = normalize_tabs_if_needed("a\t\x1b", TabPolicy::Expand { width: 4 });
 
         assert_eq!(normalized, "a   \x1b");
-    }
-
-    fn prefix_from(styled_marker: String) -> String {
-        styled_marker
-            .split_once('x')
-            .expect("styled marker contains marker")
-            .0
-            .to_owned()
     }
 }

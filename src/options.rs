@@ -132,7 +132,7 @@ impl<'a> IntoWrapOptions<'a> for WrapOptions<'a> {
     }
 }
 
-pub(crate) fn to_textwrap_options<'a>(options: &'a WrapOptions<'a>) -> textwrap::Options<'a> {
+pub(crate) fn to_textwrap_options<'a>(options: &WrapOptions<'a>) -> textwrap::Options<'a> {
     textwrap::Options::new(options.width)
         .line_ending(match options.line_ending {
             LineEnding::LF => textwrap::LineEnding::LF,

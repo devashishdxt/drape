@@ -24,6 +24,9 @@ mod ansi;
 mod balance;
 mod options;
 mod tabs;
+#[cfg(test)]
+mod test_support;
+mod wrapping;
 
 pub use options::{
     IntoWrapOptions, LineEnding, TabPolicy, WordSeparator, WordSplitter, WrapAlgorithm, WrapOptions,
@@ -42,34 +45,8 @@ where
     Opt: IntoWrapOptions<'a>,
 {
     let options = options.into_wrap_options();
-    let normalized = tabs::normalize_tabs_if_needed(text, options.tabs);
-    let has_ansi = memchr::memchr(b'\x1b', normalized.as_ref().as_bytes()).is_some();
-    let textwrap_options = options::to_textwrap_options(&options);
 
-    match normalized {
-        Cow::Borrowed(source) => {
-            let lines = textwrap::wrap(source, &textwrap_options);
-            if has_ansi {
-                balance::rebalance(source, lines)
-            } else {
-                lines
-            }
-        }
-        Cow::Owned(source) => {
-            let lines = textwrap::wrap(source.as_str(), &textwrap_options);
-            if has_ansi {
-                balance::rebalance(source.as_str(), lines)
-                    .into_iter()
-                    .map(|line| Cow::Owned(line.into_owned()))
-                    .collect()
-            } else {
-                lines
-                    .into_iter()
-                    .map(|line| Cow::Owned(line.into_owned()))
-                    .collect()
-            }
-        }
-    }
+    wrapping::wrap(text, &options)
 }
 
 /// Fill text by wrapping it and joining lines with the configured line ending.
@@ -82,37 +59,24 @@ where
     Opt: IntoWrapOptions<'a>,
 {
     let options = options.into_wrap_options();
-    let has_ansi = memchr::memchr(b'\x1b', text.as_bytes()).is_some();
-    let has_tabs_to_expand =
-        matches!(options.tabs, TabPolicy::Expand { .. }) && text.contains('\t');
 
-    if !has_ansi && !has_tabs_to_expand {
+    if wrapping::can_fill_with_textwrap(text, options.tabs) {
         return textwrap::fill(text, options::to_textwrap_options(&options));
     }
 
     let line_ending = options.line_ending.as_str();
-    let lines = wrap(text, options);
-    let content_len: usize = lines.iter().map(|line| line.len()).sum();
-    let separators_len = line_ending
-        .len()
-        .saturating_mul(lines.len().saturating_sub(1));
-    let mut result = String::with_capacity(content_len + separators_len);
 
-    for (index, line) in lines.iter().enumerate() {
-        if index > 0 {
-            result.push_str(line_ending);
-        }
-        result.push_str(line);
-    }
-
-    result
+    wrap(text, options).join(line_ending)
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use super::*;
     use owo_colors::{OwoColorize, XtermColors};
+
+    use crate::test_support::{owned, prefix_from, styled_with_reset};
+
+    use super::*;
 
     #[test]
     fn plain_text_wrap_matches_textwrap() {
@@ -271,30 +235,5 @@ mod tests {
         let text = "Memory safety without garbage collection.";
 
         assert_eq!(fill(text, 15), textwrap::fill(text, 15));
-    }
-
-    fn owned(lines: Vec<Cow<'_, str>>) -> Vec<String> {
-        lines.into_iter().map(Cow::into_owned).collect()
-    }
-
-    fn styled_with_reset(prefix: &str, text: &str) -> String {
-        format!("{prefix}{text}{}", reset())
-    }
-
-    fn prefix_from(styled_marker: String) -> String {
-        styled_marker
-            .split_once('x')
-            .expect("styled marker contains marker")
-            .0
-            .to_owned()
-    }
-
-    fn reset() -> String {
-        "x".bold()
-            .to_string()
-            .split_once('x')
-            .expect("styled marker contains marker")
-            .1
-            .to_owned()
     }
 }

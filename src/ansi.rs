@@ -9,6 +9,17 @@ const INVERSE: u16 = 1 << 5;
 const HIDDEN: u16 = 1 << 6;
 const STRIKETHROUGH: u16 = 1 << 7;
 
+const EFFECT_SGR_CODES: &[(u16, &str)] = &[
+    (BOLD, "1"),
+    (DIM, "2"),
+    (ITALIC, "3"),
+    (UNDERLINE, "4"),
+    (BLINK, "5"),
+    (INVERSE, "7"),
+    (HIDDEN, "8"),
+    (STRIKETHROUGH, "9"),
+];
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StyleState {
     effects: u16,
@@ -42,29 +53,10 @@ impl StyleState {
         }
 
         let mut codes = Vec::new();
-        if self.effects & BOLD != 0 {
-            codes.push("1".to_owned());
-        }
-        if self.effects & DIM != 0 {
-            codes.push("2".to_owned());
-        }
-        if self.effects & ITALIC != 0 {
-            codes.push("3".to_owned());
-        }
-        if self.effects & UNDERLINE != 0 {
-            codes.push("4".to_owned());
-        }
-        if self.effects & BLINK != 0 {
-            codes.push("5".to_owned());
-        }
-        if self.effects & INVERSE != 0 {
-            codes.push("7".to_owned());
-        }
-        if self.effects & HIDDEN != 0 {
-            codes.push("8".to_owned());
-        }
-        if self.effects & STRIKETHROUGH != 0 {
-            codes.push("9".to_owned());
+        for (effect, code) in EFFECT_SGR_CODES {
+            if self.effects & effect != 0 {
+                codes.push((*code).to_owned());
+            }
         }
         if let Some(fg) = self.fg {
             push_color_codes(&mut codes, 38, fg);
@@ -87,7 +79,8 @@ impl StyleState {
     fn apply_sgr(&mut self, codes: &[u16]) {
         let mut index = 0;
         while index < codes.len() {
-            match codes[index] {
+            let code = codes[index];
+            match code {
                 0 => *self = Self::default(),
                 1 => self.effects |= BOLD,
                 2 => self.effects |= DIM,
@@ -104,13 +97,13 @@ impl StyleState {
                 27 => self.effects &= !INVERSE,
                 28 => self.effects &= !HIDDEN,
                 29 => self.effects &= !STRIKETHROUGH,
-                30..=37 | 90..=97 => self.fg = Some(ColorSpec::Ansi(codes[index])),
-                40..=47 | 100..=107 => self.bg = Some(ColorSpec::Ansi(codes[index])),
+                30..=37 | 90..=97 => self.fg = Some(ColorSpec::Ansi(code)),
+                40..=47 | 100..=107 => self.bg = Some(ColorSpec::Ansi(code)),
                 39 => self.fg = None,
                 49 => self.bg = None,
                 38 | 48 => {
                     if let Some((color, consumed)) = parse_extended_color(&codes[index + 1..]) {
-                        if codes[index] == 38 {
+                        if code == 38 {
                             self.fg = Some(color);
                         } else {
                             self.bg = Some(color);
@@ -238,23 +231,25 @@ fn sgr_codes(params: &Params) -> Vec<u16> {
         return vec![0];
     }
 
-    params
-        .iter()
-        .flat_map(|parameter| {
-            if parameter.is_empty() {
-                vec![0]
-            } else {
-                parameter.to_vec()
-            }
-        })
-        .collect()
+    let mut codes = Vec::new();
+    for parameter in params.iter() {
+        if parameter.is_empty() {
+            codes.push(0);
+        } else {
+            codes.extend(parameter.iter().copied());
+        }
+    }
+    codes
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use super::*;
     use owo_colors::{OwoColorize, XtermColors};
+
+    use crate::test_support::prefix_from;
+
+    use super::*;
 
     #[test]
     fn tracks_foreground_color_after_sgr_sequence() {
@@ -340,13 +335,5 @@ mod tests {
         let meta = AnsiMeta::parse(text);
 
         assert!(meta.state_at(text.len()).is_plain());
-    }
-
-    fn prefix_from(styled_marker: String) -> String {
-        styled_marker
-            .split_once('x')
-            .expect("styled marker contains marker")
-            .0
-            .to_owned()
     }
 }

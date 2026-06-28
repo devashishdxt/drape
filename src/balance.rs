@@ -8,31 +8,52 @@ pub(crate) fn rebalance<'a>(source: &'a str, lines: Vec<Cow<'a, str>>) -> Vec<Co
     let mut balanced = Vec::with_capacity(lines.len());
 
     for line in lines {
-        let (start_state, end_state) =
-            if let Some((start, end)) = source_range(source, line.as_ref()) {
-                (meta.state_at(start), meta.state_at(end))
-            } else {
-                let start_state = sequential_state;
-                let end_state = ansi::state_after(start_state, line.as_ref());
-                (start_state, end_state)
-            };
-        sequential_state = end_state;
-
-        if line.is_empty() || (start_state.is_plain() && end_state.is_plain()) {
-            balanced.push(line);
-            continue;
-        }
-
-        let mut owned = String::with_capacity(
-            line.len() + start_state.prefix_len_hint() + end_state.suffix_len_hint(),
-        );
-        start_state.write_prefix(&mut owned);
-        owned.push_str(line.as_ref());
-        end_state.write_suffix(&mut owned);
-        balanced.push(Cow::Owned(owned));
+        let style = LineStyle::for_line(source, &meta, sequential_state, line.as_ref());
+        sequential_state = style.end;
+        balanced.push(style.apply_to(line));
     }
 
     balanced
+}
+
+#[derive(Clone, Copy)]
+struct LineStyle {
+    start: StyleState,
+    end: StyleState,
+}
+
+impl LineStyle {
+    fn for_line(source: &str, meta: &AnsiMeta, fallback_start: StyleState, line: &str) -> Self {
+        if let Some((start, end)) = source_range(source, line) {
+            Self {
+                start: meta.state_at(start),
+                end: meta.state_at(end),
+            }
+        } else {
+            Self {
+                start: fallback_start,
+                end: ansi::state_after(fallback_start, line),
+            }
+        }
+    }
+
+    fn apply_to<'a>(self, line: Cow<'a, str>) -> Cow<'a, str> {
+        if line.is_empty() || self.is_plain() {
+            return line;
+        }
+
+        let mut balanced = String::with_capacity(
+            line.len() + self.start.prefix_len_hint() + self.end.suffix_len_hint(),
+        );
+        self.start.write_prefix(&mut balanced);
+        balanced.push_str(line.as_ref());
+        self.end.write_suffix(&mut balanced);
+        Cow::Owned(balanced)
+    }
+
+    fn is_plain(self) -> bool {
+        self.start.is_plain() && self.end.is_plain()
+    }
 }
 
 fn source_range(source: &str, slice: &str) -> Option<(usize, usize)> {
@@ -52,8 +73,11 @@ fn source_range(source: &str, slice: &str) -> Option<(usize, usize)> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use super::*;
     use owo_colors::OwoColorize;
+
+    use crate::test_support::{prefix_from, reset, styled_with_reset};
+
+    use super::*;
 
     #[test]
     fn maps_borrowed_slice_to_source_byte_range() {
@@ -92,26 +116,5 @@ mod tests {
                 styled_with_reset(&red, "world")
             ]
         );
-    }
-
-    fn styled_with_reset(prefix: &str, text: &str) -> String {
-        format!("{prefix}{text}{}", reset())
-    }
-
-    fn prefix_from(styled_marker: String) -> String {
-        styled_marker
-            .split_once('x')
-            .expect("styled marker contains marker")
-            .0
-            .to_owned()
-    }
-
-    fn reset() -> String {
-        "x".bold()
-            .to_string()
-            .split_once('x')
-            .expect("styled marker contains marker")
-            .1
-            .to_owned()
     }
 }
