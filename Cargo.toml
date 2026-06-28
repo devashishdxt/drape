@@ -4,3 +4,17 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+textwrap = "0.16"
+anstyle-parse = { version = "1", default-features = false, features = ["utf8", "core"] }
+memchr = "2"
+
+[dev-dependencies]
+criterion = "0.8"
+owo-colors = "4"
+
+[[bench]]
+name = "wrap"
+harness = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage_nightly)'] }
