@@ -1,0 +1,5 @@
+# Keep test-only helpers out of production complexity reports.
+exclude = ["src/test_support.rs"]
+
+# cargo-crap's default threshold is 30; keep it explicit for CI/readability.
+threshold = 30.0

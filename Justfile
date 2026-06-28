@@ -12,7 +12,7 @@ test:
 
 # Run Clippy with warnings denied
 clippy:
-    cargo clippy --all-targets -- -D warnings
+    cargo clippy --all-targets --all-features -- -D warnings
 
 # Build crate documentation with rustdoc warnings denied
 doc:
@@ -34,9 +34,14 @@ bench:
 bench-report:
     open target/criterion/report/index.html
 
+# Generate LCOV coverage data for tools such as cargo-crap (requires nightly)
+coverage-lcov:
+    mkdir -p target/llvm-cov
+    cargo +nightly llvm-cov --lcov --output-path target/llvm-cov/lcov.info
+
 # Report coverage summary excluding inline test modules (requires nightly)
-coverage:
-    cargo +nightly llvm-cov --summary-only
+coverage: coverage-lcov
+    cargo +nightly llvm-cov report --summary-only
 
 # Generate an HTML coverage report excluding inline test modules (requires nightly)
 coverage-html:
@@ -49,5 +54,13 @@ coverage-report:
 # Run the full local validation suite
 check: fmt test clippy doc bench-build
 
-# Run validation plus coverage summary
-ci: check coverage
+# Report CRAP complexity using nightly LCOV coverage
+crap: coverage-lcov
+    cargo crap --lcov target/llvm-cov/lcov.info
+
+# Fail if any function exceeds the configured CRAP threshold
+crap-ci: coverage-lcov
+    cargo crap --lcov target/llvm-cov/lcov.info --fail-above --summary
+
+# Run validation plus coverage and CRAP gates
+ci: check coverage crap-ci

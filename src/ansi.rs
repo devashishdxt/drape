@@ -20,6 +20,28 @@ const EFFECT_SGR_CODES: &[(u16, &str)] = &[
     (STRIKETHROUGH, "9"),
 ];
 
+const SET_EFFECT_SGR_CODES: &[(u16, u16)] = &[
+    (1, BOLD),
+    (2, DIM),
+    (3, ITALIC),
+    (4, UNDERLINE),
+    (5, BLINK),
+    (6, BLINK),
+    (7, INVERSE),
+    (8, HIDDEN),
+    (9, STRIKETHROUGH),
+];
+
+const CLEAR_EFFECT_SGR_CODES: &[(u16, u16)] = &[
+    (22, BOLD | DIM),
+    (23, ITALIC),
+    (24, UNDERLINE),
+    (25, BLINK),
+    (27, INVERSE),
+    (28, HIDDEN),
+    (29, STRIKETHROUGH),
+];
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StyleState {
     effects: u16,
@@ -79,43 +101,64 @@ impl StyleState {
     fn apply_sgr(&mut self, codes: &[u16]) {
         let mut index = 0;
         while index < codes.len() {
-            let code = codes[index];
-            match code {
-                0 => *self = Self::default(),
-                1 => self.effects |= BOLD,
-                2 => self.effects |= DIM,
-                3 => self.effects |= ITALIC,
-                4 => self.effects |= UNDERLINE,
-                5 | 6 => self.effects |= BLINK,
-                7 => self.effects |= INVERSE,
-                8 => self.effects |= HIDDEN,
-                9 => self.effects |= STRIKETHROUGH,
-                22 => self.effects &= !(BOLD | DIM),
-                23 => self.effects &= !ITALIC,
-                24 => self.effects &= !UNDERLINE,
-                25 => self.effects &= !BLINK,
-                27 => self.effects &= !INVERSE,
-                28 => self.effects &= !HIDDEN,
-                29 => self.effects &= !STRIKETHROUGH,
-                30..=37 | 90..=97 => self.fg = Some(ColorSpec::Ansi(code)),
-                40..=47 | 100..=107 => self.bg = Some(ColorSpec::Ansi(code)),
-                39 => self.fg = None,
-                49 => self.bg = None,
-                38 | 48 => {
-                    if let Some((color, consumed)) = parse_extended_color(&codes[index + 1..]) {
-                        if code == 38 {
-                            self.fg = Some(color);
-                        } else {
-                            self.bg = Some(color);
-                        }
-                        index += consumed;
-                    }
-                }
-                _ => {}
-            }
-            index += 1;
+            let extra_consumed = self.apply_sgr_code(codes[index], &codes[index + 1..]);
+            index += extra_consumed + 1;
         }
     }
+
+    fn apply_sgr_code(&mut self, code: u16, tail: &[u16]) -> usize {
+        if code == 0 {
+            *self = Self::default();
+            return 0;
+        }
+
+        if let Some(effect) = effect_to_set(code) {
+            self.effects |= effect;
+            return 0;
+        }
+
+        if let Some(effect) = effect_to_clear(code) {
+            self.effects &= !effect;
+            return 0;
+        }
+
+        match code {
+            30..=37 | 90..=97 => self.fg = Some(ColorSpec::Ansi(code)),
+            40..=47 | 100..=107 => self.bg = Some(ColorSpec::Ansi(code)),
+            39 => self.fg = None,
+            49 => self.bg = None,
+            38 | 48 => return self.apply_extended_color(code, tail),
+            _ => {}
+        }
+
+        0
+    }
+
+    fn apply_extended_color(&mut self, code: u16, tail: &[u16]) -> usize {
+        let Some((color, consumed)) = parse_extended_color(tail) else {
+            return 0;
+        };
+
+        if code == 38 {
+            self.fg = Some(color);
+        } else {
+            self.bg = Some(color);
+        }
+
+        consumed
+    }
+}
+
+fn effect_to_set(code: u16) -> Option<u16> {
+    SET_EFFECT_SGR_CODES
+        .iter()
+        .find_map(|(sgr_code, effect)| (*sgr_code == code).then_some(*effect))
+}
+
+fn effect_to_clear(code: u16) -> Option<u16> {
+    CLEAR_EFFECT_SGR_CODES
+        .iter()
+        .find_map(|(sgr_code, effect)| (*sgr_code == code).then_some(*effect))
 }
 
 fn push_color_codes(codes: &mut Vec<String>, base: u16, color: ColorSpec) {
