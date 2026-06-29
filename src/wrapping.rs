@@ -3,14 +3,17 @@ use std::borrow::Cow;
 use crate::{TabPolicy, WrapOptions, balance, options, tabs};
 
 pub(crate) fn wrap<'a>(text: &'a str, options: &WrapOptions<'a>) -> Vec<Cow<'a, str>> {
-    let input = NormalizedText::new(text, options.tabs);
+    let input = NormalizedText::new(text, options);
     let textwrap_options = options::to_textwrap_options(options);
 
     input.wrap_with(&textwrap_options)
 }
 
-pub(crate) fn can_fill_with_textwrap(text: &str, tabs: TabPolicy) -> bool {
-    !contains_ansi_escape(text) && !tabs_would_expand(text, tabs)
+pub(crate) fn can_fill_with_textwrap(text: &str, options: &WrapOptions<'_>) -> bool {
+    !contains_ansi_escape(text)
+        && !contains_ansi_escape(options.initial_indent)
+        && !contains_ansi_escape(options.subsequent_indent)
+        && !tabs_would_expand(text, options.tabs)
 }
 
 struct NormalizedText<'a> {
@@ -19,9 +22,11 @@ struct NormalizedText<'a> {
 }
 
 impl<'a> NormalizedText<'a> {
-    fn new(text: &'a str, tabs: TabPolicy) -> Self {
-        let content = tabs::normalize_tabs_if_needed(text, tabs);
-        let has_ansi = contains_ansi_escape(content.as_ref());
+    fn new(text: &'a str, options: &WrapOptions<'_>) -> Self {
+        let content = tabs::normalize_tabs_if_needed(text, options.tabs);
+        let has_ansi = contains_ansi_escape(content.as_ref())
+            || contains_ansi_escape(options.initial_indent)
+            || contains_ansi_escape(options.subsequent_indent);
 
         Self { content, has_ansi }
     }
@@ -40,7 +45,12 @@ impl<'a> NormalizedText<'a> {
     ) -> Vec<Cow<'a, str>> {
         let lines = textwrap::wrap(source, textwrap_options);
         if has_ansi {
-            balance::rebalance(source, lines)
+            balance::rebalance(
+                source,
+                lines,
+                textwrap_options.initial_indent,
+                textwrap_options.subsequent_indent,
+            )
         } else {
             lines
         }
@@ -53,7 +63,12 @@ impl<'a> NormalizedText<'a> {
     ) -> Vec<Cow<'a, str>> {
         let lines = textwrap::wrap(source.as_str(), textwrap_options);
         let wrapped = if has_ansi {
-            balance::rebalance(source.as_str(), lines)
+            balance::rebalance(
+                source.as_str(),
+                lines,
+                textwrap_options.initial_indent,
+                textwrap_options.subsequent_indent,
+            )
         } else {
             lines
         };

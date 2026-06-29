@@ -56,7 +56,7 @@ where
 {
     let options = options.into_wrap_options();
 
-    if wrapping::can_fill_with_textwrap(text, options.tabs) {
+    if wrapping::can_fill_with_textwrap(text, &options) {
         return textwrap::fill(text, options::to_textwrap_options(&options));
     }
 
@@ -70,7 +70,7 @@ where
 mod tests {
     use owo_colors::{OwoColorize, XtermColors};
 
-    use crate::test_support::{owned, prefix_from, styled_with_reset};
+    use crate::test_support::{owned, prefix_from, reset, styled_with_reset};
 
     use super::*;
 
@@ -160,6 +160,41 @@ mod tests {
                 styled_with_reset(&red, "hello"),
                 styled_with_reset(&red, "world")
             )
+        );
+    }
+
+    #[test]
+    fn styled_indents_do_not_cancel_reopened_text_style() {
+        let red = prefix_from("x".red().to_string());
+        let initial_indent = "╭─ ".bright_blue().bold().to_string();
+        let subsequent_indent = "│  ".bright_blue().bold().to_string();
+        let mut options = WrapOptions::new(8);
+        options.initial_indent = &initial_indent;
+        options.subsequent_indent = &subsequent_indent;
+
+        let text = styled_with_reset(&red, "hello world");
+        let lines = wrap(&text, options);
+
+        assert_eq!(
+            owned(lines),
+            vec![
+                format!("{initial_indent}{red}hello{}", reset()),
+                format!("{subsequent_indent}{red}world{}", reset()),
+            ]
+        );
+    }
+
+    #[test]
+    fn leaky_styled_indents_are_reset_before_plain_text() {
+        let mut options = WrapOptions::new(8);
+        options.initial_indent = "\x1b[31m> ";
+        options.subsequent_indent = "\x1b[31m> ";
+
+        let lines = wrap("hello world", options);
+
+        assert_eq!(
+            owned(lines),
+            vec!["\x1b[31m> \x1b[0mhello", "\x1b[31m> \x1b[0mworld"]
         );
     }
 

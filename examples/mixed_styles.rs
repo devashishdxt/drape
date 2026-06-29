@@ -34,8 +34,15 @@ fn main() {
     );
 
     let text = format!("{paragraph_one}\n\n{paragraph_two}\n\n{paragraph_three}");
-    let wrapped = drape::fill(&text, WrapOptions::new(width));
+    let initial_indent = "╭─ ".bright_blue().bold().to_string();
+    let subsequent_indent = "│  ".bright_blue().bold().to_string();
+    let options = WrapOptions {
+        initial_indent: &initial_indent,
+        subsequent_indent: &subsequent_indent,
+        ..WrapOptions::new(width)
+    };
+    let wrapped = drape::fill(&text, options);
 
-    println!("Wrapped at width {width}:\n");
+    println!("Wrapped at width {width} with styled indents:\n");
     println!("{wrapped}");
 }

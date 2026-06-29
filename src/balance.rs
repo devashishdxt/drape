@@ -2,15 +2,25 @@ use std::borrow::Cow;
 
 use crate::ansi::{self, AnsiMeta, StyleState};
 
-pub(crate) fn rebalance<'a>(source: &'a str, lines: Vec<Cow<'a, str>>) -> Vec<Cow<'a, str>> {
+pub(crate) fn rebalance<'a>(
+    source: &'a str,
+    lines: Vec<Cow<'a, str>>,
+    initial_indent: &str,
+    subsequent_indent: &str,
+) -> Vec<Cow<'a, str>> {
     let meta = AnsiMeta::parse(source);
     let mut sequential_state = StyleState::default();
     let mut balanced = Vec::with_capacity(lines.len());
 
-    for line in lines {
-        let style = LineStyle::for_line(source, &meta, sequential_state, line.as_ref());
+    for (index, line) in lines.into_iter().enumerate() {
+        let indent = if index == 0 {
+            initial_indent
+        } else {
+            subsequent_indent
+        };
+        let style = LineStyle::for_line(source, &meta, sequential_state, line.as_ref(), indent);
         sequential_state = style.end;
-        balanced.push(style.apply_to(line));
+        balanced.push(style.apply_to(line, indent));
     }
 
     balanced
@@ -23,8 +33,16 @@ struct LineStyle {
 }
 
 impl LineStyle {
-    fn for_line(source: &str, meta: &AnsiMeta, fallback_start: StyleState, line: &str) -> Self {
-        if let Some((start, end)) = source_range(source, line) {
+    fn for_line(
+        source: &str,
+        meta: &AnsiMeta,
+        fallback_start: StyleState,
+        line: &str,
+        indent: &str,
+    ) -> Self {
+        let content = line.strip_prefix(indent).unwrap_or(line);
+
+        if let Some((start, end)) = source_range(source, content) {
             Self {
                 start: meta.state_at(start),
                 end: meta.state_at(end),
@@ -32,12 +50,40 @@ impl LineStyle {
         } else {
             Self {
                 start: fallback_start,
-                end: ansi::state_after(fallback_start, line),
+                end: ansi::state_after(fallback_start, content),
             }
         }
     }
 
-    fn apply_to<'a>(self, line: Cow<'a, str>) -> Cow<'a, str> {
+    fn apply_to<'a>(self, line: Cow<'a, str>, indent: &str) -> Cow<'a, str> {
+        let Some(content) = line.as_ref().strip_prefix(indent) else {
+            return self.apply_to_unindented(line);
+        };
+
+        if indent.is_empty() {
+            return self.apply_to_unindented(line);
+        }
+
+        let indent_end = ansi::state_after(StyleState::default(), indent);
+        if self.is_plain() && indent_end.is_plain() {
+            return line;
+        }
+
+        let mut balanced = String::with_capacity(
+            line.len()
+                + indent_end.suffix_len_hint()
+                + self.start.prefix_len_hint()
+                + self.end.suffix_len_hint(),
+        );
+        balanced.push_str(indent);
+        indent_end.write_suffix(&mut balanced);
+        self.start.write_prefix(&mut balanced);
+        balanced.push_str(content);
+        self.end.write_suffix(&mut balanced);
+        Cow::Owned(balanced)
+    }
+
+    fn apply_to_unindented<'a>(self, line: Cow<'a, str>) -> Cow<'a, str> {
         if line.is_empty() || self.is_plain() {
             return line;
         }
@@ -92,7 +138,7 @@ mod tests {
         let source = "hello world";
         let lines = vec![Cow::Borrowed("hello"), Cow::Borrowed("world")];
 
-        let balanced = rebalance(source, lines);
+        let balanced = rebalance(source, lines, "", "");
 
         assert!(matches!(balanced[0], Cow::Borrowed("hello")));
         assert!(matches!(balanced[1], Cow::Borrowed("world")));
@@ -107,7 +153,7 @@ mod tests {
             Cow::Owned(format!("world{}", reset())),
         ];
 
-        let balanced = rebalance(&source, lines);
+        let balanced = rebalance(&source, lines, "", "");
 
         assert_eq!(
             balanced,
