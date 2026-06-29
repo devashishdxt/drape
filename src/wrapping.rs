@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use crate::{TabPolicy, WrapOptions, balance, options, tabs};
 
-pub(crate) fn wrap<'a>(text: &'a str, options: &WrapOptions<'a>) -> Vec<Cow<'a, str>> {
+pub(crate) fn wrap<'a>(text: &'a str, options: &WrapOptions<'_>) -> Vec<Cow<'a, str>> {
     let input = NormalizedText::new(text, options);
     let textwrap_options = options::to_textwrap_options(options);
 

@@ -109,24 +109,9 @@ pub enum TabPolicy {
     },
 }
 
-/// Convert a value into [`WrapOptions`].
-///
-/// Callers can pass either a plain `usize` width or a fully configured [`WrapOptions`] to [`crate::wrap`] and
-/// [`crate::fill`].
-pub trait IntoWrapOptions<'a> {
-    /// Convert `self` into wrapping options.
-    fn into_wrap_options(self) -> WrapOptions<'a>;
-}
-
-impl<'a> IntoWrapOptions<'a> for usize {
-    fn into_wrap_options(self) -> WrapOptions<'a> {
-        WrapOptions::new(self)
-    }
-}
-
-impl<'a> IntoWrapOptions<'a> for WrapOptions<'a> {
-    fn into_wrap_options(self) -> WrapOptions<'a> {
-        self
+impl From<usize> for WrapOptions<'_> {
+    fn from(width: usize) -> Self {
+        WrapOptions::new(width)
     }
 }
 
@@ -162,7 +147,7 @@ mod tests {
 
     #[test]
     fn width_converts_to_default_options() {
-        let options = 12usize.into_wrap_options();
+        let options: WrapOptions<'_> = 12usize.into();
 
         assert_eq!(options.width, 12);
         assert_eq!(options.line_ending, LineEnding::LF);

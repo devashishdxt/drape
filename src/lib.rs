@@ -27,9 +27,7 @@ mod tabs;
 mod test_support;
 mod wrapping;
 
-pub use options::{
-    IntoWrapOptions, LineEnding, TabPolicy, WordSeparator, WordSplitter, WrapAlgorithm, WrapOptions,
-};
+pub use options::{LineEnding, TabPolicy, WordSeparator, WordSplitter, WrapAlgorithm, WrapOptions};
 
 /// Wrap text while preserving active ANSI SGR styles across produced lines.
 ///
@@ -37,11 +35,11 @@ pub use options::{
 /// and balances active ANSI SGR styles at line boundaries.
 ///
 /// The `options` argument accepts either a [`WrapOptions`] value or a plain `usize` width.
-pub fn wrap<'a, Opt>(text: &'a str, options: Opt) -> Vec<Cow<'a, str>>
+pub fn wrap<'text, 'options, Opt>(text: &'text str, options: Opt) -> Vec<Cow<'text, str>>
 where
-    Opt: IntoWrapOptions<'a>,
+    Opt: Into<WrapOptions<'options>>,
 {
-    let options = options.into_wrap_options();
+    let options = options.into();
 
     wrapping::wrap(text, &options)
 }
@@ -50,11 +48,11 @@ where
 ///
 /// This is equivalent to calling [`wrap`] and joining the returned lines with [`WrapOptions::line_ending`]. Plain text
 /// without ANSI and without tab expansion uses [`textwrap::fill`] directly.
-pub fn fill<'a, Opt>(text: &str, options: Opt) -> String
+pub fn fill<'options, Opt>(text: &str, options: Opt) -> String
 where
-    Opt: IntoWrapOptions<'a>,
+    Opt: Into<WrapOptions<'options>>,
 {
-    let options = options.into_wrap_options();
+    let options = options.into();
 
     if wrapping::can_fill_with_textwrap(text, &options) {
         return textwrap::fill(text, options::to_textwrap_options(&options));
