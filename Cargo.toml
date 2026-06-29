@@ -2,11 +2,19 @@
 name = "drape"
 version = "0.1.0"
 edition = "2024"
+authors = ["Devashish Dixit <devashishdxt@gmail.com>"]
+description = "ANSI-aware text wrapping built on top of textwrap"
+readme = "README.md"
+license = "MIT/Apache-2.0"
+homepage = "https://github.com/devashishdxt/drape"
+repository = "https://github.com/devashishdxt/drape"
+keywords = ["ansi", "terminal", "textwrap", "wrapping", "colors"]
+categories = ["command-line-interface", "text-processing"]
 
 [dependencies]
-textwrap = "0.16"
 anstyle-parse = { version = "1", default-features = false, features = ["utf8", "core"] }
 memchr = "2"
+textwrap = "0.16"
 
 [dev-dependencies]
 criterion = "0.8"
